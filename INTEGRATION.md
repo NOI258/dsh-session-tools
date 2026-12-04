@@ -1,6 +1,6 @@
 # 集成说明（给 DSH agent 读）
 
-> 最后更新：2026-11-27
+> 最后更新：2026-12-04
 
 人看的介绍在 [`README.md`](./README.md)，维护细节在 [`MAINTENANCE.md`](./MAINTENANCE.md)。这份只讲**怎么用、怎么验证、哪些坑会坑到你**。
 
@@ -84,7 +84,7 @@ node /root/workspace/dsh-session-tools/check-md.cjs <文件路径> [--yaml-end=<
 ## 3. 验证（拿不准就先跑这个）
 
 ```bash
-cd /root/workspace/dsh-session-tools && node test/run-tests.mjs; echo "exit=$?"
+cd /root/workspace/dsh-session-tools && ./test-all.sh; echo "exit=$?"
 ```
 
 所有检查项通过（数量看脚本最后一行输出的总数）。**全过说明脚本本身没坏**，问题在参数、路径或数据上。
@@ -136,4 +136,4 @@ node export-session.mjs "/root/.dsh/sessions/--root-workspace--/session-<id>" /t
 | 自行合并两份索引脚本 | 会改 INDEX 结构，需先确认 |
 | 看到 exit 2 就改源文件 | 多半是参数错了 |
 
-**改代码之后的最低要求**：`node test/run-tests.mjs` 全绿 + 把修复临时还原确认对应断言会 FAIL + 拿真实会话复核一次。只跑一次全绿说明不了测试在测东西。
+**改代码之后的最低要求**：`./test-all.sh` 全绿 + 把修复临时还原确认对应断言会 FAIL + 拿真实会话复核一次。只跑一次全绿说明不了测试在测东西。

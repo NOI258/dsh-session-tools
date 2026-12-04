@@ -2,7 +2,7 @@
 
 README 讲「怎么用」，这份讲**怎么改、怎么验、哪里会踩**。给自己以后回来看的。
 
-最后更新：2026-11-27
+最后更新：2026-12-04
 
 ---
 
@@ -61,7 +61,11 @@ git ls-remote "https://x-access-token:${TOKEN}@github.com/NOI258/dsh-session-too
 ## 三、测试
 
 ```bash
+./test-all.sh                # run-tests + span + classify + events
 node test/run-tests.mjs      # exit 0 = 全过，1 = 有失败；最后一行打印检查总数
+node test/span.mjs           # 时间跨度：单调流保持首尾、乱序流退回 min/max
+node test/classify.mjs       # 索引模式：plain / dsh、--topic-file、非法参数
+node test/events.mjs         # 事件适配层：字段变体、系统注入过滤、未知类型
 ```
 
 四个脚本都不是库，只能当命令跑，所以测试是「造临时数据 → 起子进程 → 读输出断言」。临时目录在 `/tmp/dst-test-*`，跑完自动删。
@@ -83,6 +87,10 @@ node test/run-tests.mjs      # exit 0 = 全过，1 = 有失败；最后一行打
 
 | commit | 内容 |
 |---|---|
+| `de22091` | `--topic-file` 外部 TOPIC 表；GitHub Actions workflow |
+| `ecd43d7` | 事件适配层 `lib/dsh-events.cjs`，export/index 共用；`test/events.mjs` |
+| `2ae5322` | `--classify=dsh` 迁入 scan-sessions 分类逻辑；本机副本改薄包装；`test/classify.mjs` |
+| `18ec460` | 乱序事件流的跨度退回时间戳 min/max；`test/span.mjs` |
 | `5cd3ad9` | 新增 `search-sessions` 全文搜索（消息级 AND、grep 退出码、缓存）；抽出 `lib/session-decode.mjs` 供 export 共用 |
 | `ddc2b68` | 空正文用户消息不占轮号；导出头部轮数与 `USER` 边界数一致 |
 | `470416a` | 短会话合并键带首问；导出动态围栏；`--yaml-end` 缺失报错；新增 `test/run-tests.mjs` |
@@ -124,16 +132,14 @@ if (!body) continue;                      // ← 空正文再跳过
 
 ## 五、已知没修的
 
-1. **`index-sessions.cjs` 和 `~/.dsh/sessions/scan-sessions.cjs` 是两份分叉代码**
-   日常实际用的是 `scan-sessions.cjs`，但它是早期分叉，功能是子集：没有 `--out`、没有文件版本选择、短会话合并键没有首问、单元格不转义；它独有的功能是硬编码 `TOPIC` 表、当前会话标记、项目分片 / 自动化分类。两份互不引用，改一边必须手动同步另一边。轮数那次就是只改了一边，INDEX 还显示旧数字。
-
-   合并的方案：把 `scan-sessions.cjs` 独有的分类逻辑搬进 `index-sessions.cjs`，再把前者改成调后者的薄包装。没做是因为会改变现有 INDEX 的结构（少了「项目分片」「自动化任务」两节），需要先确认能不能接受。
+1. **索引分叉已合并，但「本机包装器」不在版本控制里**
+   `index-sessions.cjs` 的 `--classify=dsh` 接管了项目分片 / 自动化分类、TOPIC、当前会话标记、已导出与脚本段；本机 `~/.dsh/sessions/scan-sessions.cjs` 已改成 spawn 它的薄包装。包装器本身在 `~/.dsh` 下，不属于这个仓库，换机器要重新建（原文件备份是同目录的 `scan-sessions.cjs.bak`）。
 
 2. **同轮号可能出现两条 `----- YUNO #n`**
    空正文用户消息之后紧跟的 assistant 消息，会挂在前一轮的编号上。所以一个轮次里可能有两条 YUNO 行。这是保真导出（真有两条 assistant 消息就该出两行），不是错，但读起来容易误会。
 
-3. **跟 DSH 事件流字段名绑死**
-   依赖 `user/message`、`assistant/message`、`session`、`session/title`、`data.source.kind`、`data.message.content`。DSH 改了事件格式就得跟着改，没有适配层。
+3. **事件字段集中在一个适配层，但仍以当前字段名实现**
+   依赖 `user/message`、`assistant/message`、`session`、`session/title`、`data.source.kind`、`data.message.content` 的解析收在 `lib/dsh-events.cjs`；DSH 改格式时只改它并补 `test/events.mjs`。多帧 zstd 的解码仍按当前压缩格式实现。
 
 4. **`check-md.cjs` 的分段规则是照特定文件格式写的**
    结构不一样就得改规则。它判「坏没坏」，判不了「内容对不对」。

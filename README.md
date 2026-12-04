@@ -1,6 +1,6 @@
 # dsh-session-tools
 
-> 最后更新：2026-11-27 22:38 · 版本 v0.1.0（tag 在 `5ad98ef`）· 本轮：README 补时间戳与版本行
+> 最后更新：2026-12-04 · 版本 v0.1.0（tag 在 `5ad98ef`）；之后有未打 tag 的可靠性与迁移更新
 
 DSH 把每个会话存成 zstd 压缩的 JSONL 事件流，扔在 `~/.dsh/sessions/` 下，没有查看工具。
 
@@ -103,6 +103,15 @@ node search-sessions.mjs --sessions=~/.dsh/sessions "两个词" --json
 
 ---
 
+## 测试
+
+```bash
+./test-all.sh                 # run-tests + span + classify + events
+node test/run-tests.mjs      # 只跑原有 42 项
+```
+
+`span` 覆盖乱序事件流的跨度、`classify` 覆盖 plain/dsh 两种索引模式、`events` 覆盖事件适配层的字段变体。加新用例时同样要反向验证：把修复还原，确认对应断言会 FAIL。
+
 ## 装
 
 **不发布 npm。** 四个脚本零构建，clone 下来直接跑：
@@ -148,8 +157,8 @@ YAML_MODULE=/path/to/node_modules/yaml node check-md.cjs AGENTS.md
 
 按影响排序。详细维护说明见 [MAINTENANCE.md](./MAINTENANCE.md)。
 
-**1. 索引脚本有两份，会分叉**
-仓库里的 `index-sessions.cjs` 和本机实际在用的 `~/.dsh/sessions/scan-sessions.cjs` 是两个独立实现，互不引用。后者功能是子集（没有 `--out`、没有文件版本选择、合并键没有首问），但多了硬编码 TOPIC、当前会话标记、项目分片分类。改了这边忘了那边，就会出现在 INDEX 里写 25 轮、导出写 23 轮的情况——2026-11-27 踩过一次。合并方案写在 MAINTENANCE 里，会改动现有 INDEX 结构所以还没做。
+**1. 索引脚本的两份分叉已合并，原文件留在本机备份**
+`index-sessions.cjs` 现在带 `--classify=dsh` 模式；本机 `~/.dsh/sessions/scan-sessions.cjs` 已改成它的薄包装（原文件备份为 `scan-sessions.cjs.bak`）。迁移时用真实会话快照比对过，输出逐字节一致（除生成时间行）。`test/classify.mjs` 覆盖分组、非法参数与 `--topic-file`。
 
 **2. `check-md.cjs` 的分段规则是特化的**
 它认「第一个顶层 `key:` 行开始，到独立 `---` 或全大写裸行结束」。文件结构不一样就得改规则。它判得了「格式坏没坏」，判不了「内容对不对」。

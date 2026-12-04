@@ -101,10 +101,17 @@ for (const ws of fs.readdirSync(ROOT)) {
     const objs = text.split('\n').filter(Boolean)
       .map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
 
-    let f0 = null, l0 = null, turns = 0, title = null, q = null;
+    let f0 = null, l0 = null, minT = null, maxT = null, turns = 0, title = null, q = null;
     for (const o of objs) {
       const t = o.time || o.createdAt;
-      if (t) { if (!f0) f0 = t; l0 = t; }
+      if (t) {
+        if (!f0) f0 = t;
+        l0 = t;
+        // 首尾事件时间与时间戳 min/max 分开记：正常单调事件流两者相同，乱序
+        // （多帧拼接、损坏数据、写入顺序异常）时首尾会倒序，跨度需要退回 min/max。
+        if (minT === null || t < minT) minT = t;
+        if (maxT === null || t > maxT) maxT = t;
+      }
       if (o.type === 'session/title') {
         const d = o.data;
         title = typeof d === 'string' ? d : (d?.title || null);
@@ -119,7 +126,7 @@ for (const ws of fs.readdirSync(ROOT)) {
         if (!q) q = s.replace(/\s+/g, ' ').slice(0, 60);
       }
     }
-    rows.push({ ws, sd, size: raw.length, events: objs.length, turns, f0, l0, title, q });
+    rows.push({ ws, sd, size: raw.length, events: objs.length, turns, f0, l0, minT, maxT, title, q });
   }
 }
 
@@ -141,6 +148,13 @@ for (const r of rows) {
 }
 const byTime = (a, b) => (b.l0 || 0) - (a.l0 || 0);
 [main, short, shell].forEach(g => g.sort(byTime));
+
+// 时间跨度：正常取事件首尾（与事件流顺序一致）。首尾倒序说明事件流乱序，
+// 这时退回时间戳 min/max，否则表里会出现一段倒退的跨度（起止反了）。
+const span = (r) => {
+  if (r.f0 != null && r.l0 != null && r.f0 <= r.l0) return [r.f0, r.l0];
+  return [r.minT ?? null, r.maxT ?? null];
+};
 
 // 短会话按内容合并，避免刷屏。key 用「完整标题 + 轮数 + 首问」三项：
 // 只用标题会让同名对话挤进一行；只加轮数仍会合并「同名同轮数、问的是两件事」的会话。
@@ -176,7 +190,8 @@ L.push('原始位置：`<根目录>/<workspace>/<session-id>/*.jsonl.zstd`', '')
 L.push('## 主线会话（10 轮以上）', '');
 L.push('| id | 时间跨度 | 轮数 | 大小 | 内容 |', '|---|---|---|---|---|');
 for (const r of main) {
-  L.push(`| \`${sid(r)}\` | ${ts(r.f0)} → ${ts(r.l0)} | ${r.turns} | ${kb(r.size)} | ${cell(label(r).slice(0, 34))} |`);
+  const [from, to] = span(r);
+  L.push(`| \`${sid(r)}\` | ${ts(from)} → ${ts(to)} | ${r.turns} | ${kb(r.size)} | ${cell(label(r).slice(0, 34))} |`);
 }
 L.push('', '## 短会话', '');
 L.push('| id | 时间 | 轮数 | 大小 | 内容 |', '|---|---|---|---|---|');
@@ -184,10 +199,10 @@ for (const { title, turns, rows: v } of merged) {
   if (v.length > 1) {
     const ids = v.map(x => `\`${sid(x)}\``).join('、');
     const total = v.reduce((a, x) => a + (x.size || 0), 0);
-    L.push(`| ${ids} | ${ts(v[v.length - 1].f0)} | 各 ${turns} | 合计 ${kb(total)} | ${cell(title)}（×${v.length}） |`);
+    L.push(`| ${ids} | ${ts(span(v[v.length - 1])[0])} | 各 ${turns} | 合计 ${kb(total)} | ${cell(title)}（×${v.length}） |`);
   } else {
     const r = v[0];
-    L.push(`| \`${sid(r)}\` | ${ts(r.f0)} | ${r.turns} | ${kb(r.size)} | ${cell(title)} |`);
+    L.push(`| \`${sid(r)}\` | ${ts(span(r)[0])} | ${r.turns} | ${kb(r.size)} | ${cell(title)} |`);
   }
 }
 L.push('', '## 空壳（无对话）', '');

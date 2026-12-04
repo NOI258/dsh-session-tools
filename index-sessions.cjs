@@ -28,8 +28,10 @@ const { normalizeEvent } = require('./lib/dsh-events.cjs');
 const args = process.argv.slice(2);
 const OUT_PREFIX = '--out=';
 const CLASSIFY_PREFIX = '--classify=';
+const TOPIC_PREFIX = '--topic-file=';
 const outFlag = args.find(a => a.startsWith(OUT_PREFIX));
 const classifyFlag = args.find(a => a.startsWith(CLASSIFY_PREFIX));
+const topicFlag = args.find(a => a.startsWith(TOPIC_PREFIX));
 const positional = args.filter(a => !a.startsWith('--'));
 
 const ROOT = positional[0]
@@ -228,7 +230,24 @@ if (DSH) {
 }
 L.push('## 主线会话（10 轮以上）', '');
 L.push('| id | 时间跨度 | 轮数 | 大小 | 内容 |', '|---|---|---|---|---|');
-const TOPIC = DSH ? { '17b92b8e': '低保政策→生日礼物→证据意识→写宪法→手机→养鱼 meme→朋友→数学争议' } : {};
+// TOPIC 是「这张票对应哪件事」的人工备注，只有 dsh 模式用。
+// 默认内联一条；--topic-file=<json> 换成外部表（形如 { "<8位短id>": "描述" }）。
+const DEFAULT_TOPIC = { '17b92b8e': '低保政策→生日礼物→证据意识→写宪法→手机→养鱼 meme→朋友→数学争议' };
+let TOPIC = {};
+if (DSH) {
+  if (topicFlag) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(topicFlag.slice(TOPIC_PREFIX.length), 'utf8'));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('需要 JSON 对象');
+      TOPIC = parsed;
+    } catch (error) {
+      console.error(`--topic-file 读取失败: ${error.message}`);
+      process.exit(2);
+    }
+  } else {
+    TOPIC = DEFAULT_TOPIC;
+  }
+}
 const latestMain = DSH && main.length ? sid(main[0]) : '';
 for (const r of main) {
   const [from, to] = span(r);

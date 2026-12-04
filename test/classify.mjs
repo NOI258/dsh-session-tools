@@ -70,6 +70,17 @@ const bad = run([`--out=${join(root, 'bad.md')}`, '--classify=dsh2'])
 check('非法 --classify 退出码 2', bad.status === 2, String(bad.status))
 check('非法 --classify 输出用法错误', /只认 plain 或 dsh/.test(bad.stderr), bad.stderr.trim())
 
+// --topic-file：外部 TOPIC 表覆盖默认；坏 JSON 退出 2，不静默忽略。
+const topicPath = join(root, 'topic.json')
+await writeFile(topicPath, JSON.stringify({ main1: '外部主题' }))
+const withTopic = run([`--out=${join(root, 'topic.md')}`, '--classify=dsh', `--topic-file=${topicPath}`])
+check('--topic-file 退出码 0', withTopic.status === 0, String(withTopic.status))
+const topicMd = await readFile(join(root, 'topic.md'), 'utf8')
+check('--topic-file 覆盖 TOPIC', topicMd.includes('（外部主题）'))
+await writeFile(topicPath, '{bad json')
+const badTopic = run([`--out=${join(root, 'bad-topic.md')}`, '--classify=dsh', `--topic-file=${topicPath}`])
+check('坏 topic-file 退出码 2', badTopic.status === 2, String(badTopic.status))
+
 await rm(root, { recursive: true, force: true })
 if (failures.length > 0) {
   console.log(`\nCLASSIFY FAILED: ${failures.join(', ')}`)

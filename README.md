@@ -29,7 +29,7 @@ node index-sessions.cjs /path/to/sessions --out=INDEX.md --classify=dsh
 
 扫一遍会话目录，生成一张表：id、时间跨度、轮数、大小、主题。
 
-`--classify=dsh` 是 `~/.dsh/sessions/scan-sessions.cjs` 的迁入实现：只扫 `--` 前缀目录，额外分「项目分片 / 自动化」两组，带 TOPIC、当前会话标记、已导出与脚本段。2026-12-04 起本机那份 `scan-sessions.cjs` 已经是它的薄包装，两边只维护这一份分类逻辑；迁移时用真实会话快照比对过，输出逐字节一致（除生成时间行）。
+`--classify=dsh` 是 `~/.dsh/sessions/scan-sessions.cjs` 的迁入实现：只扫 `--` 前缀目录，额外分「项目分片 / 自动化」两组，带 TOPIC、当前会话标记、已导出与脚本段。TOPIC 备注默认内联一条，可用 `--topic-file=<json>` 换成外部表（形如 `{ "<8位短id>": "描述" }`；坏 JSON 直接退出 2）。2026-12-04 起本机那份 `scan-sessions.cjs` 已经是它的薄包装，两边只维护这一份分类逻辑；迁移时用真实会话快照比对过，输出逐字节一致（除生成时间行）。
 
 三个坑：
 

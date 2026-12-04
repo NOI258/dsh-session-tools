@@ -24,9 +24,12 @@ DSH 把每个会话存成 zstd 压缩的 JSONL 事件流，扔在 `~/.dsh/sessio
 ```bash
 node index-sessions.cjs
 node index-sessions.cjs /path/to/sessions --out=INDEX.md
+node index-sessions.cjs /path/to/sessions --out=INDEX.md --classify=dsh
 ```
 
 扫一遍会话目录，生成一张表：id、时间跨度、轮数、大小、主题。
+
+`--classify=dsh` 是 `~/.dsh/sessions/scan-sessions.cjs` 的迁入实现：只扫 `--` 前缀目录，额外分「项目分片 / 自动化」两组，带 TOPIC、当前会话标记、已导出与脚本段。2026-12-04 起本机那份 `scan-sessions.cjs` 已经是它的薄包装，两边只维护这一份分类逻辑；迁移时用真实会话快照比对过，输出逐字节一致（除生成时间行）。
 
 三个坑：
 

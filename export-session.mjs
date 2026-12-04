@@ -16,6 +16,9 @@
 import { readFileSync, writeFileSync, statSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { decodeMultiFrame, findEventFile } from './lib/session-decode.mjs';
+import dshEvents from './lib/dsh-events.cjs';
+
+const { normalizeEvent } = dshEvents;
 
 const input = process.argv[2];
 if (!input) {
@@ -67,34 +70,20 @@ let meta = null;
 let turn = 0;
 
 for (const o of objs) {
-  if (o.type === 'session') { meta = o; continue; }
+  const ev = normalizeEvent(o);
+  if (!ev) continue;
+  if (ev.kind === 'session') { meta = ev; continue; }
 
-  if (o.type === 'user/message') {
-    if (o.data?.source?.kind !== 'user') continue;      // 跳过系统注入
-    const body = (o.data?.content || [])
-      .filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
-    // 空正文的消息（只有工具块或纯空白）不占轮号。先自增再跳过会让 turn 跑在
-    // 实际写出的轮次边界前面：头部「对话轮数」比 '^===== USER' 行数多，轮号还跳。
-    if (!body) continue;
+  if (ev.kind === 'user') {
+    // normalizeEvent 已过滤系统注入和空正文：turn 只在真正写出一轮时自增。
     turn++;
-    out.push(`\n===== USER #${turn} · ${fmtTime(o.time)} =====\n${fencedBlock(body)}`);
+    out.push(`\n===== USER #${turn} · ${fmtTime(ev.time)} =====\n${fencedBlock(ev.text)}`);
   }
 
-  if (o.type === 'assistant/message') {
-    const blocks = o.data?.message?.content || [];
-    const body = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
-    const calls = blocks.filter(b => b.type === 'tool-call').map(b => {
-      let brief = '';
-      try {
-        const a = JSON.parse(b.arguments);
-        brief = a.command || a.queries?.join(' | ') || a.url || a.path || a.description || '';
-      } catch { brief = String(b.arguments).slice(0, 120); }
-      return `  > [${b.name}] ${String(brief).replace(/\s+/g, ' ').slice(0, 160)}`;
-    });
-    if (!body && !calls.length) continue;
-    out.push(`\n----- YUNO #${turn} · ${fmtTime(o.time)} -----`);
-    if (body) out.push(fencedBlock(body));
-    if (calls.length) out.push(calls.join('\n'));
+  if (ev.kind === 'assistant') {
+    out.push(`\n----- YUNO #${turn} · ${fmtTime(ev.time)} -----`);
+    if (ev.text) out.push(fencedBlock(ev.text));
+    if (ev.calls.length) out.push(ev.calls.join('\n'));
   }
 }
 

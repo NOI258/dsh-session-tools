@@ -154,8 +154,8 @@ YAML_MODULE=/path/to/node_modules/yaml node check-md.cjs AGENTS.md
 **2. `check-md.cjs` 的分段规则是特化的**
 它认「第一个顶层 `key:` 行开始，到独立 `---` 或全大写裸行结束」。文件结构不一样就得改规则。它判得了「格式坏没坏」，判不了「内容对不对」。
 
-**3. 跟 DSH 事件流的字段名绑死**
-依赖 `user/message`、`assistant/message`、`session`、`session/title`、`data.source.kind`、`data.message.content`。DSH 改格式就得跟着改，没有适配层。多帧 zstd 的解码也是照当前格式写的。
+**3. 事件字段集中在一个适配层；多帧 zstd 解码仍照当前格式**
+`lib/dsh-events.cjs` 把 `user/message`、`assistant/message`、`session`、`session/title`、`data.source.kind`、`data.message.content` 的解析收在一处，DSH 改格式时只改它并补 `test/events.mjs`。多帧 zstd 的解码（`lib/session-decode.mjs`）仍按当前压缩格式实现。
 
 **4. 索引只在本地扫目录**
 不认远端会话，不增量更新，每次全量扫。会话多了会变慢（实测几十个目录在手机上是几秒级）。

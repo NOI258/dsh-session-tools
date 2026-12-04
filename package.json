@@ -16,6 +16,7 @@
     "check-md.cjs",
     "search-sessions.mjs",
     "lib/session-decode.mjs",
+    "lib/dsh-events.cjs",
     "README.md",
     "MAINTENANCE.md",
     "LICENSE",

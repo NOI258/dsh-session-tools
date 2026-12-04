@@ -22,6 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const zlib = require('zlib');
+const { normalizeEvent } = require('./lib/dsh-events.cjs');
 
 // ---------- 参数 ----------
 const args = process.argv.slice(2);
@@ -114,6 +115,7 @@ for (const ws of fs.readdirSync(ROOT)) {
 
     let f0 = null, l0 = null, minT = null, maxT = null, turns = 0, title = null, q = null;
     for (const o of objs) {
+      const ev = normalizeEvent(o);
       const t = o.time || o.createdAt;
       if (t) {
         if (!f0) f0 = t;
@@ -123,18 +125,11 @@ for (const ws of fs.readdirSync(ROOT)) {
         if (minT === null || t < minT) minT = t;
         if (maxT === null || t > maxT) maxT = t;
       }
-      if (o.type === 'session/title') {
-        const d = o.data;
-        title = typeof d === 'string' ? d : (d?.title || null);
-      }
-      if (o.type === 'user/message' && o.data?.source?.kind === 'user') {
-        const s = (o.data.content || [])
-          .filter(b => b.type === 'text').map(b => b.text).join(' ').trim();
-        // 只统计有正文的轮次。口径必须和 export-session 一致：那边空正文用户消息
-        // 不占轮号，这里若还照旧自增，同一会话会出现 INDEX 写 25 轮、导出写 23 轮。
-        if (!s) continue;
+      if (ev?.kind === 'title') title = ev.title;
+      if (ev?.kind === 'user') {
+        // normalizeEvent 已过滤非真人 source 和空正文，轮数口径与 export-session 一致。
         turns++;
-        if (!q) q = s.replace(/\s+/g, ' ').slice(0, 60);
+        if (!q) q = ev.text.replace(/\s+/g, ' ').slice(0, 60);
       }
     }
     rows.push({ ws, sd, size: raw.length, events: objs.length, turns, f0, l0, minT, maxT, title, q });

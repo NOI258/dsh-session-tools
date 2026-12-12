@@ -15,7 +15,10 @@
  */
 import { readFileSync, writeFileSync, statSync } from 'node:fs';
 import { join, basename } from 'node:path';
-import { decodeMultiFrame, findEventFile } from './lib/session-decode.mjs';
+import { decodeMultiFrame, findEventFile, parseEventsWithStats } from './lib/session-decode.mjs';
+import dshEvents from './lib/dsh-events.cjs';
+
+const { normalizeEvent } = dshEvents;
 
 const input = process.argv[2];
 if (!input) {
@@ -36,9 +39,8 @@ const sessionId = st.isDirectory() ? basename(input) : basename(join(src, '..'))
 const shortId = sessionId.replace(/^session-/, '').slice(0, 8);
 const outPath = process.argv[3] || `dialog-${shortId}.md`;
 
-const objs = text.split('\n').filter(Boolean).map((l) => {
-  try { return JSON.parse(l); } catch { return null; }
-}).filter(Boolean);
+// 坏行要计数：导出文件少几轮而不提示，读者会以为那段对话本来就不存在。
+const { events: objs, badLines } = parseEventsWithStats(text);
 
 const fmtTime = (ms) => {
   if (!ms) return '';
@@ -67,34 +69,20 @@ let meta = null;
 let turn = 0;
 
 for (const o of objs) {
-  if (o.type === 'session') { meta = o; continue; }
+  const ev = normalizeEvent(o);
+  if (!ev) continue;
+  if (ev.kind === 'session') { meta = ev; continue; }
 
-  if (o.type === 'user/message') {
-    if (o.data?.source?.kind !== 'user') continue;      // 跳过系统注入
-    const body = (o.data?.content || [])
-      .filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
-    // 空正文的消息（只有工具块或纯空白）不占轮号。先自增再跳过会让 turn 跑在
-    // 实际写出的轮次边界前面：头部「对话轮数」比 '^===== USER' 行数多，轮号还跳。
-    if (!body) continue;
+  if (ev.kind === 'user') {
+    // normalizeEvent 已过滤系统注入和空正文：turn 只在真正写出一轮时自增。
     turn++;
-    out.push(`\n===== USER #${turn} · ${fmtTime(o.time)} =====\n${fencedBlock(body)}`);
+    out.push(`\n===== USER #${turn} · ${fmtTime(ev.time)} =====\n${fencedBlock(ev.text)}`);
   }
 
-  if (o.type === 'assistant/message') {
-    const blocks = o.data?.message?.content || [];
-    const body = blocks.filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
-    const calls = blocks.filter(b => b.type === 'tool-call').map(b => {
-      let brief = '';
-      try {
-        const a = JSON.parse(b.arguments);
-        brief = a.command || a.queries?.join(' | ') || a.url || a.path || a.description || '';
-      } catch { brief = String(b.arguments).slice(0, 120); }
-      return `  > [${b.name}] ${String(brief).replace(/\s+/g, ' ').slice(0, 160)}`;
-    });
-    if (!body && !calls.length) continue;
-    out.push(`\n----- YUNO #${turn} · ${fmtTime(o.time)} -----`);
-    if (body) out.push(fencedBlock(body));
-    if (calls.length) out.push(calls.join('\n'));
+  if (ev.kind === 'assistant') {
+    out.push(`\n----- YUNO #${turn} · ${fmtTime(ev.time)} -----`);
+    if (ev.text) out.push(fencedBlock(ev.text));
+    if (ev.calls.length) out.push(ev.calls.join('\n'));
   }
 }
 
@@ -104,7 +92,7 @@ const header = [
   `- 导出时间：${fmtTime(Date.now())}`,
   `- 会话创建：${meta ? fmtTime(meta.createdAt) : '未知'}`,
   `- 工作目录：${meta?.cwd ?? '未知'}`,
-  `- 原始事件：${objs.length} 条`,
+  `- 原始事件：${objs.length} 条${badLines ? `（另有 ${badLines} 行损坏，已跳过）` : ''}`,
   `- 对话轮数：${turn}`,
   '',
   '> 只含真人发言与模型正文；工具调用压成单行，reasoning 未收录。',
@@ -113,3 +101,4 @@ const header = [
 
 writeFileSync(outPath, header + out.join('\n') + '\n');
 console.log(`${outPath}  ${turn} 轮，${(header + out.join('\n')).length} 字符`);
+if (badLines) console.error(`注意：${badLines} 行不是合法 JSON，已跳过；导出内容不完整。`);

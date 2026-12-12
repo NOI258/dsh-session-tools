@@ -1,6 +1,6 @@
 # dsh-session-tools
 
-> 最后更新：2026-11-27 22:38 · 版本 v0.1.0（tag 在 `5ad98ef`）· 本轮：README 补时间戳与版本行
+> 最后更新：2026-12-04 · 版本 v0.1.0（tag 在 `5ad98ef`）；之后有未打 tag 的可靠性与迁移更新
 
 DSH 把每个会话存成 zstd 压缩的 JSONL 事件流，扔在 `~/.dsh/sessions/` 下，没有查看工具。
 
@@ -11,7 +11,7 @@ DSH 把每个会话存成 zstd 压缩的 JSONL 事件流，扔在 `~/.dsh/sessio
 - `check-md.cjs` — 改完配置文件确认没改坏
 - `search-sessions.mjs` — 搜「我上次是不是说过那个」
 
-**一句话**：把 DSH 的会话从「压在磁盘上的 zstd」变成能看、能找、能校验的东西。零依赖（`check-md.cjs` 除外），Node 18+。
+**一句话**：把 DSH 的会话从「压在磁盘上的 zstd」变成能看、能找、能校验的东西。零依赖（`check-md.cjs` 除外），Node 22.15+。
 
 **一分钟版本**：`git clone` 之后先跑 `node test/run-tests.mjs` 确认基线是绿的，再 `node search-sessions.mjs "关键词"` 就能搜全部会话，不用先导出。装法见下面《装》。
 
@@ -24,9 +24,12 @@ DSH 把每个会话存成 zstd 压缩的 JSONL 事件流，扔在 `~/.dsh/sessio
 ```bash
 node index-sessions.cjs
 node index-sessions.cjs /path/to/sessions --out=INDEX.md
+node index-sessions.cjs /path/to/sessions --out=INDEX.md --classify=dsh
 ```
 
 扫一遍会话目录，生成一张表：id、时间跨度、轮数、大小、主题。
+
+`--classify=dsh` 是 `~/.dsh/sessions/scan-sessions.cjs` 的迁入实现：只扫 `--` 前缀目录，额外分「项目分片 / 自动化」两组，带 TOPIC、当前会话标记、已导出与脚本段。TOPIC 备注默认内联一条，可用 `--topic-file=<json>` 换成外部表（形如 `{ "<8位短id>": "描述" }`；坏 JSON 直接退出 2）。2026-12-04 起本机那份 `scan-sessions.cjs` 已经是它的薄包装，两边只维护这一份分类逻辑；迁移时用真实会话快照比对过，输出逐字节一致（除生成时间行）。
 
 三个坑：
 
@@ -100,6 +103,15 @@ node search-sessions.mjs --sessions=~/.dsh/sessions "两个词" --json
 
 ---
 
+## 测试
+
+```bash
+./test-all.sh                 # run-tests + span + classify + events
+node test/run-tests.mjs      # 只跑原有 42 项
+```
+
+`span` 覆盖乱序事件流的跨度、`classify` 覆盖 plain/dsh 两种索引模式、`events` 覆盖事件适配层的字段变体。加新用例时同样要反向验证：把修复还原，确认对应断言会 FAIL。
+
 ## 装
 
 **不发布 npm。** 四个脚本零构建，clone 下来直接跑：
@@ -115,7 +127,7 @@ node export-session.mjs <会话目录>
 适合让 DSH agent 直接调：导出会话、重建索引、校验配置这类活本来就该排队交给它做。
 `package.json` 只为本地 `npm pack` 和 bin 定义存在，`private` 已设为 true，防止误发。
 
-Node 18+。前两个零依赖。
+Node 22.15+。前两个零依赖。
 
 `check-md.cjs` 要 `yaml`：
 
@@ -139,20 +151,20 @@ YAML_MODULE=/path/to/node_modules/yaml node check-md.cjs AGENTS.md
 
 容器里没有 `getprop`，所以上面这些是机主说明 + 手机端实测补的（2026-11-27）：`ro.product.model=V2444A`、`ro.product.device=PD2444`、`ro.build.version.release=15`、`ro.board.platform=parrot`。
 
-四个脚本只用 Node 标准库，`check-md.cjs` 额外需要 `yaml`。这不是硬性要求，只说明「实际验证过的组合」：Node 18+ 理论上都能跑，但只有上面那套是实测过的。
+四个脚本只用 Node 标准库，`check-md.cjs` 额外需要 `yaml`。**Node 22.15+ 是硬性要求**：zstd 解压用的是 `zlib.zstdDecompressSync`，它在 v22.15.0 / v23.8.0 才加入；低于这个版本时脚本会直接报版本不足，而不是给出一个看起来正常但缺事件的索引。
 
 ## 不足
 
 按影响排序。详细维护说明见 [MAINTENANCE.md](./MAINTENANCE.md)。
 
-**1. 索引脚本有两份，会分叉**
-仓库里的 `index-sessions.cjs` 和本机实际在用的 `~/.dsh/sessions/scan-sessions.cjs` 是两个独立实现，互不引用。后者功能是子集（没有 `--out`、没有文件版本选择、合并键没有首问），但多了硬编码 TOPIC、当前会话标记、项目分片分类。改了这边忘了那边，就会出现在 INDEX 里写 25 轮、导出写 23 轮的情况——2026-11-27 踩过一次。合并方案写在 MAINTENANCE 里，会改动现有 INDEX 结构所以还没做。
+**1. 索引脚本的两份分叉已合并，原文件留在本机备份**
+`index-sessions.cjs` 现在带 `--classify=dsh` 模式；本机 `~/.dsh/sessions/scan-sessions.cjs` 已改成它的薄包装（原文件备份为 `scan-sessions.cjs.bak`）。迁移时用真实会话快照比对过，输出逐字节一致（除生成时间行）。`test/classify.mjs` 覆盖分组、非法参数与 `--topic-file`。
 
 **2. `check-md.cjs` 的分段规则是特化的**
 它认「第一个顶层 `key:` 行开始，到独立 `---` 或全大写裸行结束」。文件结构不一样就得改规则。它判得了「格式坏没坏」，判不了「内容对不对」。
 
-**3. 跟 DSH 事件流的字段名绑死**
-依赖 `user/message`、`assistant/message`、`session`、`session/title`、`data.source.kind`、`data.message.content`。DSH 改格式就得跟着改，没有适配层。多帧 zstd 的解码也是照当前格式写的。
+**3. 事件字段集中在一个适配层；多帧 zstd 解码仍照当前格式**
+`lib/dsh-events.cjs` 把 `user/message`、`assistant/message`、`session`、`session/title`、`data.source.kind`、`data.message.content` 的解析收在一处，DSH 改格式时只改它并补 `test/events.mjs`。多帧 zstd 的解码（`lib/session-decode.mjs`）仍按当前压缩格式实现。
 
 **4. 索引只在本地扫目录**
 不认远端会话，不增量更新，每次全量扫。会话多了会变慢（实测几十个目录在手机上是几秒级）。
@@ -160,8 +172,8 @@ YAML_MODULE=/path/to/node_modules/yaml node check-md.cjs AGENTS.md
 **5. 导出大会话很吃 context**
 导 200+ 轮的会话是几万 token。所以顺序应该是：先看 INDEX（零成本）→ 要摘要读 `resume-*.md` → 要具体某段才导出全文再 grep，别整份读。
 
-**6. 时间跨度取文件顺序的首尾事件，不是时间戳 min/max**（未确认风险）
-`f0`/`l0` 按事件顺序取第一个/最后一个时间。文件顺序若被打乱，跨度会显示成反的。实测的真实会话都是单调的，所以没改；要改成 min/max 只是两行的事。
+**6. 时间跨度取文件顺序的首尾事件，乱序时退回时间戳 min/max**（已加固）
+`f0`/`l0` 按事件顺序取第一个/最后一个时间；若首尾倒序（文件顺序被打乱、多帧拼接、损坏数据），退回时间戳的 `minT`/`maxT`，不会输出反的跨度。正常单调流行为不变。`test/span.mjs` 用乱序事件流覆盖这条。
 
 **7. 测试是手搓的，不是框架**
 `test/run-tests.mjs` 造临时数据、起子进程、读输出断言。够用，但加用例要重复样板代码，也没有 coverage 统计。

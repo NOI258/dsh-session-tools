@@ -87,6 +87,7 @@ node test/events.mjs         # 事件适配层：字段变体、系统注入过�
 
 | commit | 内容 |
 |---|---|
+| `c917f3c` | 坏行计数进索引与导出头部（「数据完整性」节）；短 id 前缀冲突自动延长；`engines` 与文档改为 Node 22.15（zstd API 的真实下限）；`test/run-tests.mjs` 42→50 项 |
 | `de22091` | `--topic-file` 外部 TOPIC 表；GitHub Actions workflow |
 | `ecd43d7` | 事件适配层 `lib/dsh-events.cjs`，export/index 共用；`test/events.mjs` |
 | `2ae5322` | `--classify=dsh` 迁入 scan-sessions 分类逻辑；本机副本改薄包装；`test/classify.mjs` |

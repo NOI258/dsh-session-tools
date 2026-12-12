@@ -15,7 +15,7 @@
  */
 import { readFileSync, writeFileSync, statSync } from 'node:fs';
 import { join, basename } from 'node:path';
-import { decodeMultiFrame, findEventFile } from './lib/session-decode.mjs';
+import { decodeMultiFrame, findEventFile, parseEventsWithStats } from './lib/session-decode.mjs';
 import dshEvents from './lib/dsh-events.cjs';
 
 const { normalizeEvent } = dshEvents;
@@ -39,9 +39,8 @@ const sessionId = st.isDirectory() ? basename(input) : basename(join(src, '..'))
 const shortId = sessionId.replace(/^session-/, '').slice(0, 8);
 const outPath = process.argv[3] || `dialog-${shortId}.md`;
 
-const objs = text.split('\n').filter(Boolean).map((l) => {
-  try { return JSON.parse(l); } catch { return null; }
-}).filter(Boolean);
+// 坏行要计数：导出文件少几轮而不提示，读者会以为那段对话本来就不存在。
+const { events: objs, badLines } = parseEventsWithStats(text);
 
 const fmtTime = (ms) => {
   if (!ms) return '';
@@ -93,7 +92,7 @@ const header = [
   `- 导出时间：${fmtTime(Date.now())}`,
   `- 会话创建：${meta ? fmtTime(meta.createdAt) : '未知'}`,
   `- 工作目录：${meta?.cwd ?? '未知'}`,
-  `- 原始事件：${objs.length} 条`,
+  `- 原始事件：${objs.length} 条${badLines ? `（另有 ${badLines} 行损坏，已跳过）` : ''}`,
   `- 对话轮数：${turn}`,
   '',
   '> 只含真人发言与模型正文；工具调用压成单行，reasoning 未收录。',
@@ -102,3 +101,4 @@ const header = [
 
 writeFileSync(outPath, header + out.join('\n') + '\n');
 console.log(`${outPath}  ${turn} 轮，${(header + out.join('\n')).length} 字符`);
+if (badLines) console.error(`注意：${badLines} 行不是合法 JSON，已跳过；导出内容不完整。`);

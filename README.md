@@ -11,7 +11,7 @@ DSH 把每个会话存成 zstd 压缩的 JSONL 事件流，扔在 `~/.dsh/sessio
 - `check-md.cjs` — 改完配置文件确认没改坏
 - `search-sessions.mjs` — 搜「我上次是不是说过那个」
 
-**一句话**：把 DSH 的会话从「压在磁盘上的 zstd」变成能看、能找、能校验的东西。零依赖（`check-md.cjs` 除外），Node 18+。
+**一句话**：把 DSH 的会话从「压在磁盘上的 zstd」变成能看、能找、能校验的东西。零依赖（`check-md.cjs` 除外），Node 22.15+。
 
 **一分钟版本**：`git clone` 之后先跑 `node test/run-tests.mjs` 确认基线是绿的，再 `node search-sessions.mjs "关键词"` 就能搜全部会话，不用先导出。装法见下面《装》。
 
@@ -127,7 +127,7 @@ node export-session.mjs <会话目录>
 适合让 DSH agent 直接调：导出会话、重建索引、校验配置这类活本来就该排队交给它做。
 `package.json` 只为本地 `npm pack` 和 bin 定义存在，`private` 已设为 true，防止误发。
 
-Node 18+。前两个零依赖。
+Node 22.15+。前两个零依赖。
 
 `check-md.cjs` 要 `yaml`：
 
@@ -151,7 +151,7 @@ YAML_MODULE=/path/to/node_modules/yaml node check-md.cjs AGENTS.md
 
 容器里没有 `getprop`，所以上面这些是机主说明 + 手机端实测补的（2026-11-27）：`ro.product.model=V2444A`、`ro.product.device=PD2444`、`ro.build.version.release=15`、`ro.board.platform=parrot`。
 
-四个脚本只用 Node 标准库，`check-md.cjs` 额外需要 `yaml`。这不是硬性要求，只说明「实际验证过的组合」：Node 18+ 理论上都能跑，但只有上面那套是实测过的。
+四个脚本只用 Node 标准库，`check-md.cjs` 额外需要 `yaml`。**Node 22.15+ 是硬性要求**：zstd 解压用的是 `zlib.zstdDecompressSync`，它在 v22.15.0 / v23.8.0 才加入；低于这个版本时脚本会直接报版本不足，而不是给出一个看起来正常但缺事件的索引。
 
 ## 不足
 

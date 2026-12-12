@@ -14,7 +14,7 @@
 - ❌ 不要 `npm i` 这个仓库——没有发布 npm（`package.json` 里 `private: true`）
 - ✅ 用 bash 直接调 `node <脚本> <参数>`
 
-脚本零构建，Node 18+ 直接跑。唯一的外部依赖是 `check-md.cjs` 需要的 `yaml`。
+脚本零构建，Node 22.15+ 直接跑（zstd 解压依赖该版本才有的 `zlib.zstdDecompressSync`）。唯一的外部依赖是 `check-md.cjs` 需要的 `yaml`。
 
 ---
 

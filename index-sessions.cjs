@@ -59,8 +59,18 @@ if (MODE !== 'plain' && MODE !== 'dsh') {
 const DSH = MODE === 'dsh';
 
 // ---------- zstd ----------
+// zlib.zstdDecompressSync 在 v22.15.0 / v23.8.0 才加入。低于该版本时它是 undefined，
+// 直接调用只会得到一句 "zstdDecompressSync is not a function"，看不出是 Node 太旧。
+const ZSTD_MIN_NODE = '22.15.0';
+function assertZstd() {
+  if (typeof zlib.zstdDecompressSync === 'function') return;
+  throw new Error(
+    `需要 Node ${ZSTD_MIN_NODE}+ 才支持 zstd 解压（当前 ${process.version}）。升级 Node 后重试。`
+  );
+}
 const M = 0x28b52ffd, SKIP = 0x184d2a50, MASK = 0xfffffff0;
 function decode(buf) {
+  assertZstd();
   try { return zlib.zstdDecompressSync(buf); } catch { /* 多帧 */ }
   const chunks = []; let s = 0, n = 0;
   for (let i = 0; i + 4 <= buf.length; i++) {
@@ -78,7 +88,39 @@ function decode(buf) {
 const TZ = 8 * 3600 * 1000;
 const ts = (ms) => ms ? new Date(ms + TZ).toISOString().slice(5, 16).replace('T', ' ') : '—';
 const kb = (n) => n < 1048576 ? `${(n / 1024).toFixed(0)}KB` : `${(n / 1048576).toFixed(1)}MB`;
-const sid = (r) => r.sd.replace(/^session-/, '').slice(0, 8);
+const shortId = (sd) => String(sd).replace(/^session-/, '');
+
+/**
+ * 给每个会话定一个「短 id」。
+ *
+ * 默认取前 8 位——目录名是完整 uuid，8 位够人看。但 8 位不是唯一键：撞了之后表格里
+ * 会出现两行同 id，读者分不清，脚本按 id 回查也会指向错的那个。所以扫描完先查重，
+ * 同一前缀的组一起延长到组内能区分的最短长度，其余保持 8 位，不影响已有索引。
+ *
+ * 返回发生冲突的组数，供调用方提示。
+ */
+function assignSidKeys(list) {
+  const groups = new Map();
+  for (const r of list) {
+    const p = shortId(r.sd).slice(0, 8);
+    if (!groups.has(p)) groups.set(p, []);
+    groups.get(p).push(r);
+  }
+  let clashes = 0;
+  for (const [prefix, group] of groups) {
+    if (group.length === 1) { group[0].sidKey = prefix; continue; }
+    clashes++;
+    let len = 9;
+    for (; len <= 32; len++) {
+      const keys = new Set(group.map(r => shortId(r.sd).slice(0, len)));
+      if (keys.size === group.length) break;
+    }
+    for (const r of group) r.sidKey = shortId(r.sd).slice(0, Math.min(len, 32));
+  }
+  return clashes;
+}
+
+const sid = (r) => r.sidKey ?? shortId(r.sd).slice(0, 8);
 // 单元格内容：竖线会多切一列，换行会切断整张表，都必须压掉
 const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
 
@@ -112,8 +154,10 @@ for (const ws of fs.readdirSync(ROOT)) {
     try { text = raw[0] === 0x7b ? raw.toString('utf8') : decode(raw).toString('utf8'); }
     catch (e) { rows.push({ ws, sd, err: e.message, size: raw.length }); continue; }
 
+    // 坏行不能静默吞掉：少几十条事件会让轮数、时间跨度、标题全部偏小，而表里看不出来。
+    let badLines = 0;
     const objs = text.split('\n').filter(Boolean)
-      .map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+      .map(l => { try { return JSON.parse(l); } catch { badLines++; return null; } }).filter(Boolean);
 
     let f0 = null, l0 = null, minT = null, maxT = null, turns = 0, title = null, q = null;
     for (const o of objs) {
@@ -134,8 +178,14 @@ for (const ws of fs.readdirSync(ROOT)) {
         if (!q) q = ev.text.replace(/\s+/g, ' ').slice(0, 60);
       }
     }
-    rows.push({ ws, sd, size: raw.length, events: objs.length, turns, f0, l0, minT, maxT, title, q });
+    rows.push({ ws, sd, size: raw.length, events: objs.length, turns, f0, l0, minT, maxT, title, q, bad: badLines });
   }
+}
+
+// 短 id 查重：8 位碰撞虽低但非零，撞了就会静默丢掉可区分性。
+const sidClashes = assignSidKeys(rows);
+if (sidClashes > 0) {
+  console.error(`注意：${sidClashes} 组会话前 8 位相同，这些行已自动延长 id 前缀。`);
 }
 
 // ---------- 分类 ----------
@@ -295,6 +345,14 @@ if (DSH) {
     }
   }
 }
+const damaged = rows.filter(r => (r.bad || 0) > 0);
+if (damaged.length) {
+  L.push('', '## 数据完整性（有坏行，统计可能偏小）', '');
+  L.push('| id | 坏行 | 已读事件 | 大小 |', '|---|---|---|---|');
+  for (const r of damaged) {
+    L.push(`| \`${sid(r)}\` | ${r.bad} | ${r.events} | ${kb(r.size)} |`);
+  }
+}
 L.push('', DSH ? '## 空壳（开了没说话）' : '## 空壳（无对话）', '');
 if (shell.length) {
   for (const r of shell) {
@@ -322,3 +380,6 @@ console.log(`已写入 ${OUT}`);
 console.log(DSH
   ? `主线 ${main.length} / 分片 ${proj.length} / 自动化 ${auto.length} / 短 ${short.length}→${merged.length} / 空壳 ${shell.length}`
   : `主线 ${main.length} / 短 ${short.length}→${merged.length} / 空壳 ${shell.length}`);
+if (damaged.length) {
+  console.error(`注意：${damaged.length} 个会话有坏行，相关统计偏小；见 INDEX 的「数据完整性」一节。`);
+}

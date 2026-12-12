@@ -25,10 +25,17 @@
  * 退出码: 0 有命中 / 1 无命中 / 2 用法错误
  */
 import { readdirSync, statSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
-import { join, basename } from 'node:path';
+import { join, basename, dirname } from 'node:path';
 import { homedir } from 'node:os';
-import { zstdDecompressSync, zstdCompressSync } from 'node:zlib';
-import { findEventFile, readSessionText, parseEvents } from './lib/session-decode.mjs';
+import * as zlib from 'node:zlib';
+import { findEventFile, readSessionText, parseEventsWithStats, assertZstdAvailable } from './lib/session-decode.mjs';
+
+// zstd 是 v22.15.0 才有的 API。这里不能具名导入：低于该版本时模块解析阶段就会报
+// "does not provide an export named"，捕获不到，也说不清是 Node 太旧。
+// 所以用命名空间导入，在真正需要解压时再给出可执行的错误。
+assertZstdAvailable();
+const zstdDecompressSync = (...a) => zlib.zstdDecompressSync(...a);
+const zstdCompressSync = (...a) => zlib.zstdCompressSync(...a);
 
 const args = process.argv.slice(2);
 const opt = (name) => {
@@ -89,7 +96,8 @@ function listSessionDirs(root) {
 
 /** 事件流 → 只含真人发言与模型正文的消息列表（结果可缓存） */
 function extractMessages(file) {
-  const events = parseEvents(readSessionText(file));
+  const { events, badLines } = parseEventsWithStats(readSessionText(file));
+  if (badLines > 0) damagedSessions.add(basename(dirname(file)));
   const messages = [];
   let title = '';
   for (const e of events) {
@@ -157,6 +165,8 @@ function loadSession(dir) {
 
 const results = [];
 const seenSessions = new Set();
+/** 解析时跳过坏行的会话：搜索结果可能缺内容，最后要提示。 */
+const damagedSessions = new Set();
 
 for (const s of listSessionDirs(sessionRoot)) {
   const loaded = loadSession(s.dir);
@@ -209,3 +219,6 @@ if (!results.length) {
 }
 
 console.error(`共 ${results.length} 条命中（${seenSessions.size} 个会话），显示 ${shown.length} 条`);
+if (damagedSessions.size > 0) {
+  console.error(`注意：${damagedSessions.size} 个会话有坏行，命中结果可能不完整：${[...damagedSessions].slice(0, 3).join(', ')}${damagedSessions.size > 3 ? ' …' : ''}`);
+}

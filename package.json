@@ -23,7 +23,7 @@
     "test/run-tests.mjs"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=22.15.0"
   },
   "dependencies": {
     "yaml": "^2.4.0"

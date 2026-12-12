@@ -327,6 +327,62 @@ try {
     check(`docs: 没有过时的「${CN3}个脚本 / ${CN3}个独立 CLI」表述`, staleHits.length === 0,
       staleHits.join('；') || '无')
   }
+  // ---------- 坏行 / 短 id 冲突 / 版本声明 ----------
+  // 这三组对应 2026-12-12 那一轮审计：坏行被静默丢掉、8 位短 id 可能撞车、
+  // 以及 README 声称 Node 18+ 而 zstd API 实际要到 22.15。每条都断言「修好之后
+  // 应该成立」的那一侧，拿旧代码跑会 FAIL。
+  {
+    const sessions = join(work, 'bad-sessions')
+    const ws = join(sessions, 'ws')
+    const dir = join(ws, 'session-eee00005')
+    await mkdir(dir, { recursive: true })
+    const now = Date.now()
+    const lines = [
+      JSON.stringify({ type: 'session', createdAt: now, cwd: '/root/workspace' }),
+      '{"type":"session/title","time":', // 半截写入的行，模拟崩溃时被截断的事件
+      JSON.stringify({ type: 'session/title', time: now, data: { title: '有坏行的会话' } }),
+      JSON.stringify({ type: 'user/message', time: now + 1, data: { source: { kind: 'user' }, content: [{ type: 'text', text: '第一轮' }] } }),
+    ]
+    await writeFile(join(dir, 'session.v4.jsonl.zstd'), zstdCompressSync(Buffer.from(lines.join('\n') + '\n')))
+
+    const out = join(work, 'BAD-INDEX.md')
+    const r = run(indexScript, [sessions, `--out=${out}`])
+    const md = await readFile(out, 'utf8').catch(() => '')
+    check('index: 坏行被汇总成「数据完整性」一节', md.includes('## 数据完整性'), md.includes('## 数据完整性') ? '有该节' : '缺该节')
+    check('index: 坏行数写进了索引', /\| 1 \| 3 \|/.test(md) || /\| 1 \| 3 \|/.test(md.replace(/\s+/g, ' ')), md.split('## 数据完整性')[1]?.split('##')[0]?.trim().slice(0, 80) ?? '')
+    check('index: 控制台提示坏行影响统计', /坏行/.test(r.out), r.out.trim().split('\n').slice(-1)[0])
+
+    const out2 = join(work, 'BAD-DIALOG.md')
+    run(exportScript, [dir, out2])
+    const md2 = await readFile(out2, 'utf8').catch(() => '')
+    check('export: 头部标注损坏行数', /另有 1 行损坏/.test(md2), md2.split('\n').find(l => l.includes('原始事件')) ?? '')
+  }
+
+  {
+    const sessions = join(work, 'clash-sessions')
+    const ws = join(sessions, 'ws')
+    // 前 8 位相同的两个目录：默认 8 位短 id 会把它们渲染成同一行 id
+    await writeSession(join(ws, 'session-12345678-aaaa'), { title: 'clash A', turns: 2, first: '问 A' })
+    await writeSession(join(ws, 'session-12345678-bbbb'), { title: 'clash B', turns: 2, first: '问 B' })
+    const out = join(work, 'CLASH.md')
+    const r = run(indexScript, [sessions, `--out=${out}`])
+    const md = await readFile(out, 'utf8').catch(() => '')
+    const ids = [...new Set([...md.matchAll(/`([0-9a-f]{8,}(?:-[0-9a-f]+)?)`/g)].map(m => m[1]).filter(x => x.startsWith('12345678')))]
+    check('index: 前 8 位相同的会话不会被渲染成同一个 id', ids.length === 2, `id 数量 ${ids.length}: ${ids.join(', ')}`)
+    check('index: 冲突时给出提示', /延长 id 前缀/.test(r.out), r.out.trim().split('\n').find(l => l.includes('延长')) ?? '(没有提示)')
+  }
+
+  {
+    const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+    const engine = String(pkg.engines?.node ?? '')
+    // zstdDecompressSync 在 v22.15.0 / v23.8.0 才加入；声明低于它等于允许装一个跑不起来的版本。
+    const m = engine.match(/>=\s*(\d+)\.(\d+)/)
+    const okEngine = Boolean(m) && (Number(m[1]) > 22 || (Number(m[1]) === 22 && Number(m[2]) >= 15))
+    check('package: engines 不低于 zstd 最低版本 22.15', okEngine, engine || '(无声明)')
+    const readme = await readFile(join(root, 'README.md'), 'utf8')
+    check('README: 不再声称 Node 18 可用', !/Node\s*18/.test(readme), readme.match(/Node\s*1[0-9][^\s，。]*/g)?.join(', ') ?? '无')
+  }
+
 } finally {
   await rm(work, { recursive: true, force: true })
 }
